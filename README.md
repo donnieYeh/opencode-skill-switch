@@ -9,7 +9,7 @@ OpenCode 2.6.3 服务端插件。按全局 ~/.agents/.skill-lock.json 中的 own
 ```json
 {
   "plugins": [
-    "opencode-skill-switch@git+https://github.com/donnieYeh/opencode-skill-switch.git"
+    "git+https://github.com/donnieYeh/opencode-skill-switch.git"
   ]
 }
 ```
@@ -20,7 +20,23 @@ Git 安装只注册服务端插件。可选的终端命令需要 Node.js，在�
 
 ## 使用方法
 
-在 OpenChamber 聊天输入框发送 `/skill-switch`，在弹出的多选表单里勾选要开启的仓库，取消勾选要关闭的仓库，最后提交。默认勾选当前开启的仓库，按技能数从多到少排列。取消表单不会改动设置。仓库开关对该用户所有 OpenCode 项目生效。插件重载后请重新打开菜单。
+在 OpenChamber 聊天输入框发送 `/skill-switch`，在弹出的多选表单里勾选要开启的仓库，取消勾选要关闭的仓库，最后提交。默认勾选当前开启的仓库，按技能数从多到少排列。取消表单不会改动设置。全局开关适用于没有单独覆盖该仓库的项目。插件重载后请重新打开菜单。
+
+### 项目开关
+
+发送 **`/skill-switch project`** 打开当前项目的菜单。列表仍是全局安装的技能仓库，勾选状态反映本项目的实际设置。默认跟随全局。改动某项后，仅该项在本项目覆盖全局设置。改回全局值会移除该项覆盖。选择与全局碰巧一致的已有覆盖时，可用显式 on/off 命令重新同步。
+
+| 命令 | 作用 |
+|---|---|
+| `/skill-switch project list` | 查看本项目开关 |
+| `/skill-switch project on mattpocock/skills` | 仅在本项目开启 Matt |
+| `/skill-switch project off mattpocock/skills` | 仅在本项目关闭 Matt |
+| `/skill-switch project explain` | 按项目状态介绍仓库 |
+| `/skill-switch project reset` | 清除本项目所有覆盖，恢复跟随全局 |
+
+项目按 OpenCode 报告的项目根目录区分。覆盖保存在用户的 `~/.local/state/opencode/skill-switch/projects/`，用路径摘要作为文件名，不写入项目。移动项目后路径会变化。终端中 `skill-switch project` 显示列表，按最近的 Git 根目录或当前目录识别项目。补全仍可能列出被禁用的技能。
+
+### 仓库介绍
 
 在聊天中发送 **`/skill-switch explain`**，让当前会话的模型用一句中文介绍每个仓库。表格会列出完整仓库名、ON/OFF、技能数量和用途，包含已关闭的仓库。介绍依据本机登记的技能名和简短描述，可能无法涵盖上游仓库的全部功能。此命令会将这些信息发送给当前模型，消耗模型额度，不调用技能或更改开关。
 
