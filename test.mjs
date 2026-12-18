@@ -86,3 +86,22 @@ test('unchanged or invalid form replies do not write to disk', async t => {
   await assert.rejects(svc.apply(field, ['invalid/repo'], assert.fail))
   assert.equal(fs.existsSync(svc.state), false)
 })
+
+test('explain includes disabled sources, limits metadata and never changes switches', async t => {
+  const { svc, home, add } = fixture(t)
+  add('research', 'mattpocock/skills')
+  await svc.run('off mattpocock/skills')
+  const rows = svc.explain([
+    { id: 'tdd', path: path.join(home, '.agents/skills/tdd/SKILL.md'),
+      description: 'Test\n driven ' + 'x'.repeat(200), content: 'private body' },
+    { id: 'other', path: '/project/skills/other/SKILL.md', description: 'project override' },
+  ])
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].status, 'OFF')
+  assert.equal(rows[0].count, 2)
+  assert.equal(rows[0].skills[0].description.length, 180)
+  assert.match(rows[0].skills[0].description, /^Test driven /)
+  assert.equal(rows[1].status, 'ON')
+  assert.doesNotMatch(JSON.stringify(rows), /private body|project override|SKILL.md/)
+  assert.deepEqual(svc.menu().default, ['other/skills'])
+})
