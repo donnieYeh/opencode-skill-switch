@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
-import { createHash, randomUUID } from 'node:crypto'
+import { projectOverrides, writeProject } from './project.js'
 import path from 'node:path'
 
 const help = '/skill-switch [project] list | off <owner/repo> | on <owner/repo> · /skill-switch project reset'
@@ -14,23 +14,18 @@ export function switches(home, project) {
   const state = path.join(home, '.local/state/opencode/skill-switch')
   const marker = source => path.join(state, encodeURIComponent(source) + '.off')
 
-  const projectFile = project && path.join(state, 'projects',
-    createHash('sha256').update(fs.realpathSync(project)).digest('hex') + '.json')
+  const projectFile = project && path.join(project, 'opencode.jsonc')
   const globalOn = name => !fs.existsSync(marker(name))
-
-  function overrides() {
-    if (!projectFile) return new Map()
-    try {
-      const data = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
-      return new Map(Object.entries(data).filter(([, value]) => typeof value === 'boolean'))
-    } catch (error) {
-      if (error.code === 'ENOENT') return new Map()
-      throw error
-    }
-  }
+  const overrides = () => projectFile ? projectOverrides(projectFile) : new Map()
 
   function statuses() {
-    const local = overrides()
+    let local
+    try { local = overrides() }
+    catch (error) {
+      // A malformed project file must not undo global restrictions.
+      console.warn('[skill-switch] 使用全局设置', error.message)
+      return globalOn
+    }
     return name => local.get(name) ?? globalOn(name)
   }
 
@@ -76,20 +71,9 @@ export function switches(home, project) {
       for (const [source, enabled] of changes) setGlobal(source, enabled)
       return
     }
-    const local = overrides()
-    for (const [source, enabled] of changes) {
-      if (enabled === globalOn(source)) local.delete(source)
-      else local.set(source, enabled)
-    }
-    if (!local.size) return fs.rmSync(projectFile, { force: true })
-    fs.mkdirSync(path.dirname(projectFile), { recursive: true, mode: 0o700 })
-    const tmp = projectFile + '.' + randomUUID()
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(local)), { mode: 0o600 })
-      fs.renameSync(tmp, projectFile)
-    } finally {
-      fs.rmSync(tmp, { force: true })
-    }
+    const edits = new Map(changes.map(([name, enabled]) =>
+      [name, enabled === globalOn(name) ? null : enabled]))
+    writeProject(projectFile, edits, catalog())
   }
 
   function setGlobal(source, enabled) {
@@ -150,7 +134,7 @@ export function switches(home, project) {
   async function run(text, reload) {
     const [action = 'list', source, ...rest] = text.trim().split(/\s+/).filter(Boolean)
     if (projectFile && action === 'reset' && !source) {
-      fs.rmSync(projectFile, { force: true })
+      writeProject(projectFile, null)
       if (reload) await reload()
       return '已恢复全局设置 · ' + project
     }
@@ -282,7 +266,10 @@ export default {
             }
           } else result = await scope.run(args, reload)
         }
-        catch (error) { result = '请检查 ~/.agents/.skill-lock.json 和开关目录权限 · ' + (error.code || '格式错误') }
+        catch (error) {
+          result = (isProject ? '请检查 opencode.jsonc 和项目目录权限' : '请检查 ~/.agents/.skill-lock.json 和开关目录权限') +
+            ' · ' + (error.code || '格式错误')
+        }
         await ctx.session.synthetic({ sessionID, text: result, description: result, delivery, resume: false })
       },
     }))

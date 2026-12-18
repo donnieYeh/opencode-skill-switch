@@ -26,7 +26,8 @@ root=$(dirname "$(dirname "$dest")")
 mkdir -p "$root/plugins" "$(dirname "$cli")"
 stage=$(mktemp -d "$root/.skill-switch.XXXXXXXX")
 trap 'rm -r -- "$stage"' EXIT
-install -m 644 "$src/package.json" "$src/index.js" "$stage/"
+install -m 644 "$src/package.json" "$src/package-lock.json" "$src/index.js" "$src/project.js" "$stage/"
+npm ci --prefix "$stage" --omit=dev --ignore-scripts --no-audit --no-fund
 install -m 755 "$src/cli.js" "$stage/cli.js"
 chmod 755 "$stage"
 if [[ -e "$dest" || -L "$dest" ]]; then

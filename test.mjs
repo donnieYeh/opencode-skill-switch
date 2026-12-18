@@ -136,3 +136,71 @@ test('returning to the global value restores inheritance', async t => {
   await svc.run('off other/skills')
   assert.deepEqual(a.menu().default, svc.menu().default)
 })
+
+test('overrides travel with the project, with no user-level project state', async t => {
+  const { home, svc } = fixture(t)
+  const root = fs.mkdtempSync(path.join(home, 'repo-'))
+  const a = switches(home, root)
+  assert.deepEqual(a.menu().default, svc.menu().default)
+  assert.deepEqual(fs.readdirSync(root), [])
+  await a.run('off other/skills')
+  assert.equal(a.projectFile, path.join(root, 'opencode.jsonc'))
+  assert.match(fs.readFileSync(a.projectFile, 'utf8'), /"action":"skill","resource":"other","effect":"deny"/)
+  assert.equal(fs.existsSync(svc.state), false)
+  fs.renameSync(root, root + '-moved')
+  const moved = switches(home, root + '-moved')
+  assert.deepEqual(moved.menu().default, ['mattpocock/skills'])
+  const sibling = path.join(path.dirname(moved.projectFile), 'keep.txt')
+  fs.writeFileSync(sibling, 'keep')
+  await moved.run('reset')
+  assert.deepEqual(fs.readdirSync(path.dirname(sibling)), ['keep.txt'])
+})
+
+test('invalid project JSON preserves global rules and cannot be overwritten silently', async t => {
+  const { home, svc } = fixture(t)
+  await svc.run('off other/skills')
+  const a = switches(home, home)
+  fs.writeFileSync(a.projectFile, '{"permissions": invalid}')
+  assert.deepEqual(a.denied(), svc.denied())
+  await assert.rejects(a.run('on other/skills'))
+  assert.equal(fs.readFileSync(a.projectFile, 'utf8'), '{"permissions": invalid}')
+})
+
+test('reset and writes do not follow a linked project config', async t => {
+  const { home } = fixture(t)
+  const a = switches(home, home)
+  fs.symlinkSync(path.join(home, '.agents/.skill-lock.json'), a.projectFile)
+  await assert.rejects(a.run('reset'))
+  await assert.rejects(a.run('off other/skills'))
+})
+
+test('native JSONC preserves comments, manual rules and unrelated config on reset', async t => {
+  const { home, svc } = fixture(t)
+  const a = switches(home, home)
+  const manual = '{"action":"skill","resource":"tdd","effect":"deny"}'
+  fs.writeFileSync(a.projectFile, `{ // keep
+    "model":"example/mock",
+    "permissions":[${manual},], // manual
+  }`)
+  await svc.run('off mattpocock/skills')
+  await a.run('on mattpocock/skills')
+  await a.run('off other/skills')
+  assert.match(fs.readFileSync(a.projectFile, 'utf8'), /"effect":"allow"/)
+  await a.run('reset')
+  const text = fs.readFileSync(a.projectFile, 'utf8')
+  for (const item of ['// keep', '// manual', manual, 'example/mock']) assert.ok(text.includes(item))
+  assert.doesNotMatch(text, /skill-switch:/)
+})
+
+test('create permissions in existing config without touching opencode.json', async t => {
+  const { home } = fixture(t)
+  const a = switches(home, home)
+  const sibling = path.join(home, 'opencode.json')
+  fs.writeFileSync(sibling, '{}')
+  fs.writeFileSync(a.projectFile, '{ "model": "example/mock" }')
+  await a.run('off other/skills')
+  assert.deepEqual(a.menu().default, ['mattpocock/skills'])
+  await a.run('reset')
+  assert.match(fs.readFileSync(a.projectFile, 'utf8'), /example\/mock/)
+  assert.equal(fs.readFileSync(sibling, 'utf8'), '{}')
+})

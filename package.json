@@ -1,8 +1,13 @@
 {
   "name": "opencode-skill-switch",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "main": "./index.js",
-  "scripts": { "test": "node --test test.mjs" }
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "jsonc-parser": "3.3.1"
+  }
 }
