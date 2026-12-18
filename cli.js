@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import os from 'node:os'
-import fs from 'node:fs'
-import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { switches } from './index.js'
 
 try {
@@ -9,14 +8,8 @@ try {
   let project
   if (args[0] === 'project') {
     args.shift()
-    project = process.cwd()
-    for (let dir = project; ; dir = path.dirname(dir)) {
-      if (fs.existsSync(path.join(dir, '.git'))) {
-        project = dir
-        break
-      }
-      if (dir === path.dirname(dir)) break
-    }
+    const git = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' })
+    project = git.status === 0 ? git.stdout.trimEnd() : process.cwd()
   }
   const message = await switches(os.homedir(), project).run(args.join(' '))
   console.log(message)
