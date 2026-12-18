@@ -1,0 +1,88 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { switches } from './index.js'
+
+function fixture(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-switch-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const svc = switches(home)
+  const skills = {}
+  function add(id, source) {
+    const dir = path.join(home, '.agents/skills', id)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), id)
+    skills[id] = { source }
+    fs.writeFileSync(svc.lock, JSON.stringify({ skills }))
+  }
+  add('tdd', 'mattpocock/skills')
+  add('other', 'other/skills')
+  return { svc, home, add }
+}
+
+test('off persists, includes new installs, and on never overrides personal rules', async t => {
+  const { svc, home, add } = fixture(t)
+  let reloads = 0
+  const reload = async () => { reloads++ }
+  assert.deepEqual(svc.denied(), [])
+  await svc.run('off mattpocock/skills', reload)
+  await svc.run('off mattpocock/skills', reload)
+  add('research', 'mattpocock/skills')
+  assert.match(await svc.run('list'), /OFF mattpocock\/skills \(2\)/)
+  const personal = { action: 'skill', resource: 'research', effect: 'deny' }
+  function permissions() {
+    const agent = { id: 'build', permissions: [personal] }
+    switches(home).filter({ list: () => [agent], update: (_, fn) => fn(agent) })
+    return agent.permissions
+  }
+  assert.deepEqual(permissions().map(r => r.resource), ['research', 'tdd', 'research'])
+  await svc.run('on mattpocock/skills', reload)
+  assert.deepEqual(permissions(), [personal])
+  assert.equal(reloads, 3)
+})
+
+test('unknown sources and malformed commands have no side effects', async t => {
+  const { svc } = fixture(t)
+  for (const text of ['on', 'off ../x', 'off fake/skills', 'off other/skills extra', 'remove other/skills']) {
+    await svc.run(text, () => assert.fail())
+  }
+  assert.equal(fs.existsSync(svc.state), false)
+})
+
+test('independent switches and explicit refresh failure', async t => {
+  const { svc } = fixture(t)
+  await svc.run('off other/skills')
+  assert.match(await svc.run('off mattpocock/skills', async () => { throw Error() }), /刷新失败/)
+  await svc.run('on other/skills')
+  assert.deepEqual(svc.denied(), [{ action: 'skill', resource: 'tdd', effect: 'deny' }])
+})
+
+test('menu reflects the catalog and respects concurrent changes', async t => {
+  const { svc, add } = fixture(t)
+  add('research', 'mattpocock/skills')
+  const field = svc.menu()
+  assert.equal(field.options[0].label, 'mattpocock/skills · 2 项')
+  assert.deepEqual(field.default, ['mattpocock/skills', 'other/skills'])
+  await svc.run('off other/skills')
+  add('new', 'new/skills')
+  let reloads = 0
+  const reload = async () => { reloads++ }
+  await svc.apply(field, ['other/skills'], reload)
+  assert.deepEqual(svc.menu().default, ['new/skills'])
+  assert.equal(reloads, 1)
+  await svc.apply(svc.menu(), [], reload)
+  assert.deepEqual(svc.menu().default, [])
+  await svc.apply(svc.menu(), ['mattpocock/skills', 'other/skills', 'new/skills'], reload)
+  assert.deepEqual(svc.denied(), [])
+  assert.equal(reloads, 3)
+})
+
+test('unchanged or invalid form replies do not write to disk', async t => {
+  const { svc } = fixture(t)
+  const field = svc.menu()
+  await svc.apply(field, field.default, assert.fail)
+  await assert.rejects(svc.apply(field, ['invalid/repo'], assert.fail))
+  assert.equal(fs.existsSync(svc.state), false)
+})

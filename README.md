@@ -1,0 +1,56 @@
+# skill-switch
+
+OpenCode 2.6.3 服务端插件。按全局 ~/.agents/.skill-lock.json 中的 owner/repo 开关模型的技能权限。安装和更新仍交给 npx skills。
+
+## 从 GitHub 安装
+
+在 OpenCode v2 的 `opencode.json` 中将以下条目追加到已有的 `plugins` 数组，保留其他配置。
+
+```json
+{
+  "plugins": [
+    "opencode-skill-switch@git+https://github.com/donnieYeh/opencode-skill-switch.git"
+  ]
+}
+```
+
+如果之前使用本地安装脚本，请先将旧的 `plugins/skill-switch` 移出插件目录，避免重复加载。重新加载 OpenCode 后，在聊天框运行 `/skill-switch`。插件读取 [skills CLI](https://github.com/vercel-labs/skills) 的全局安装记录，例如 `npx skills add mattpocock/skills -g -a opencode`。
+
+Git 安装只注册服务端插件。可选的终端命令需要 Node.js，在本仓库的本地副本中运行 `node cli.js list`，或将 `~/.local/bin/skill-switch` 链接到该副本的 `cli.js`。
+
+## 使用方法
+
+在 OpenChamber 聊天输入框发送 `/skill-switch`，在弹出的多选表单里勾选要开启的仓库，取消勾选要关闭的仓库，最后提交。默认勾选当前开启的仓库，按技能数从多到少排列。取消表单不会改动设置。仓库开关对该用户所有 OpenCode 项目生效。插件重载后请重新打开菜单。
+
+也可以直接输入以下命令。
+
+```text
+/skill-switch list
+/skill-switch off mattpocock/skills
+/skill-switch on mattpocock/skills
+```
+
+终端去掉开头的斜杠即可。命令用 synthetic 消息返回状态，不主动调用模型。部分客户端会等到下一轮才展示消息，终端可以立即查看。列表数字是锁文件登记数，ON 仅代表没有仓库级禁用。
+
+## 行为与限制
+
+- 默认全开。每个关闭的来源对应一个 ~/.local/state/opencode/skill-switch/*.off 文件。不修改 opencode.json、锁文件、技能文件和单项权限。重启后保留状态。其他项目及终端操作约两秒同步。
+- 只处理全局锁文件中 owner/repo 来源、已安装且 ID 由英文字母、数字、点、下划线或连字符组成的技能。按 ID 施加权限，同名项目技能也会被限制。Superpowers 和未登记的个人技能不按仓库管理。
+- 内置 Agent 的权限在加载时追加。自定义 Agent 可能仍能看到技能介绍，模型调用时另有权限检查。开启后仍遵循原有权限。显式手动加载、文件读取、已进入上下文的内容以及设置页库存不受此开关控制。要排除旧上下文请新开会话。
+- 作用于当前用户的 OpenCode 各项目。共享服务的用户也会受到影响。锁文件丢失或格式错误时无法匹配来源，不应依赖它做安全隔离。
+- 已用独立 HOME、OpenCode 2.6.3 和本地模拟模型验证 build 的关闭、恢复及自定义 Agent 的拒绝。单元测试运行 node --test test.mjs。
+
+## 本地复制安装（可选）
+
+仅在没有配置 Git 安装时，从本仓库根目录执行以下命令。更新源码后再次执行即可。
+
+```sh
+./install.sh
+skill-switch list
+```
+
+脚本将本地的 `package.json`、`index.js` 和 `cli.js` 复制到 `~/.config/opencode/plugins/skill-switch/`，支持 `XDG_CONFIG_HOME`。首次执行会将旧的插件软链接替换为实体目录。终端入口 `~/.local/bin/skill-switch` 链接到安装副本中的 `cli.js`。修改源码后需重新安装，已有仓库开关状态会保留。
+
+每次安装都从空目录构建，再用 GNU mv 的 `--exchange` 整体替换已有目录。旧目录中的额外文件（含隐藏文件）会清除，请只在源码目录维护修改。复制失败时原安装保持不变。
+
+卸载时移除终端链接和安装目录，必要时重新加载 OpenCode。停用插件后本插件的限制失效，再次启用会读取已有开关状态。
